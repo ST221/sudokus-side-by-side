@@ -172,7 +172,7 @@ def write(state, size, start):
         bad |= (more | odd) ^ full
         known.append(more ^ full)
         # two left: no odd one, and one of the four majorities, not three
-        pairs.append(((odd | (x ^ y ^ full) | m & o | p & q) ^ full).to_bytes(3 * size, 'little'))
+        pairs.append((odd | (x ^ y ^ full) | m & o | p & q) ^ full)
     # A full grid in which a digit has no place in one box is no solution. One box is enough: if it stood in another,
     # the last sweep would have left a cell of that line of boxes without a digit.
     for a, b, c, d, e, f, g, h, i, *_ in state:
@@ -182,15 +182,21 @@ def write(state, size, start):
     solved = ((some | some >> s | some >> 2 * s) & one) ^ one
     bad = (bad | bad >> s | bad >> 2 * s) & one
     todo = one ^ solved
-    where = [0] * 81
-    for k in range(81):
-        k = (29 * k + start) % 81
-        i = k % 3 * size
-        x = number(pairs[k // 3][i:i + size], 'little') & todo
-        if x:
-            todo ^= x
-            where[k] = x
-    ones = number(b'\1' * (3 * size), 'little')
+    # The three cells of a number one after the other: soon every puzzle has its cell, and later numbers have none.
+    where = [0] * 27
+    for p in range(27):
+        p = (10 * p + start) % 27
+        x = pairs[p].to_bytes(3 * size, 'little')
+        a = number(x[:size], 'little') & todo
+        todo ^= a
+        b = number(x[size:2 * size], 'little') & todo
+        todo ^= b
+        c = number(x[2 * size:], 'little') & todo
+        todo ^= c
+        where[p] = a | b << s | c << 2 * s
+        if not todo:
+            break
+    ones =number(b'\1' * (3 * size), 'little')
     fifteen = ones * 15
     m = ones * 0x33
     n5 = ones * 0x55
@@ -199,8 +205,24 @@ def write(state, size, start):
     T = 3 * size
     text = bytearray(b'\n') * (656 * size)
     p = 0
-    for (a, b, c, d, e, f, g, h, i), k in zip(zip(*state), known):
-        w = number(b''.join([x.to_bytes(size, 'little') for x in where[p:p + 3]]), 'little')
+    for (a, b, c, d, e, f, g, h, i), k, w in zip(zip(*state), known, where):
+        y = f ^ g
+        if not w:
+            # no guess here. Of a known cell one digit is left: its bits are the odd bits of the digits that have them.
+            low = turn((a ^ c ^ e ^ g ^ i ^ full) & k, (b ^ c ^ y) & k, (d ^ e ^ y) & k, (h ^ i) & k, m, n5)
+            i, j, k = ORDER[p:p + 3]
+            p += 3
+            for q, x in zip((0, 82, 164, 246), low):
+                y = x & fifteen
+                x = ((x ^ y) >> 4 ^ top).to_bytes(T, 'little')
+                y = (y ^ top).to_bytes(T, 'little')
+                text[q + i::656] = y[:size]
+                text[q + j::656] = y[size:S]
+                text[q + k::656] = y[S:]
+                text[q + i + 328::656] = x[:size]
+                text[q + j + 328::656] = x[size:S]
+                text[q + k + 328::656] = x[S:]
+            continue
         k |= w
         # the bits of the lowest digit left, and of all that are left added without carry
         n = a                                          # not found yet
@@ -212,7 +234,6 @@ def write(state, size, start):
         x = (n | g) ^ g; n ^= x; b0 |= x; b1 |= x; b2 |= x
         b3 = x = (n | h) ^ h; n ^= x
         x = (n | i) ^ i; b0 |= x; b3 |= x
-        y = f ^ g
         low = turn(b0 & k, b1 & k, b2 & k, b3 & k, m, n5)
         two = turn((a ^ c ^ e ^ g ^ i ^ full ^ b0) & w, (b ^ c ^ y ^ b1) & w, (d ^ e ^ y ^ b2) & w, (h ^ i ^ b3) & w,
                    m, n5)
