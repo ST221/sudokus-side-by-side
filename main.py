@@ -5,7 +5,7 @@ a digit is ruled out at one place of the box. 27 such numbers make a digit. No s
 an AND of long numbers takes three times as long as an OR or XOR, most steps do without.
 
 Puzzles that stay open are written out with what is known, and both digits of a cell that has two left in one
-character. Two tables turn these lines into both guesses, and all guesses are solved side by side again.
+character. A line read back is both guesses at once, and all guesses are solved side by side again.
 """
 import os
 from itertools import compress
@@ -16,6 +16,7 @@ FULL_GRID = b'123456789456789123789123456231564897564897231897231564312645978645
 ORDER = [27 * i + p // 3 * 9 + (i + g) % 3 * 3 + p % 3 for g in range(3) for p in range(9) for i in range(3)]
 FIRST = 9                     # turns for all puzzles
 LATER = 6                     # turns for guesses
+LAST = 4                      # turns from the fifth round on: few lines are left, and a turn costs as much for few
 
 
 def turn(a, b, c, d, m, n):
@@ -28,9 +29,10 @@ def turn(a, b, c, d, m, n):
     return a, b, c, d
 
 
-def read(text, size):
+def read(text, size, both):
     """8 * size puzzles as 9 lists of 27 numbers: what is ruled out (in a cell with a given the other digits), where
-    each digit does not stand, and one list for the cells where none stands."""
+    each digit does not stand, and one list for the cells where none stands. both: 4 * size lines that hold two
+    guesses each."""
     ones = number(b'\1' * (3 * size), 'little')
     full = ones * 255
     m = ones * 0x33
@@ -42,9 +44,14 @@ def read(text, size):
     free = []
     for p in range(0, 81, 3):
         i, j, k = ORDER[p:p + 3]
-        a, b, c, d, e, f, g, h = [number(text[q + i::656] + text[q + j::656] + text[q + k::656], 'little')
-                                  for q in range(0, 656, 82)]
-        a, b, c, d = turn(a ^ e << 4 ^ off, b ^ f << 4 ^ off, c ^ g << 4 ^ off, d ^ h << 4 ^ off, m, n)
+        if both:
+            # a byte is one digit for each guess, as solve() made it
+            a, b, c, d = turn(*[number(text[q + i::328] + text[q + j::328] + text[q + k::328], 'little')
+                                for q in (0, 82, 164, 246)], m, n)
+        else:
+            a, b, c, d, e, f, g, h = [number(text[q + i::656] + text[q + j::656] + text[q + k::656], 'little')
+                                      for q in range(0, 656, 82)]
+            a, b, c, d = turn(a ^ e << 4 ^ off, b ^ f << 4 ^ off, c ^ g << 4 ^ off, d ^ h << 4 ^ off, m, n)
         blank = (a | b | c | d) ^ full
         free.append(blank)
         A = a ^ full; B = b ^ full; D = d ^ full
@@ -253,9 +260,8 @@ def write(state, size, start):
     return text, solved, bad, todo
 
 
-# For the characters that write() makes: the lower digit, and the other one of a cell with two (else the same).
-LOWER = bytes([48 + v % 16 if v % 16 < 10 else v for v in range(256)])
-OTHER = bytes([48 + (v >> 4 ^ 3 or v % 16) if v % 16 < 10 and v >> 4 ^ 3 < 10 else v for v in range(256)])
+# For the characters that write() makes: the lower digit + 16 * the other one of a cell with two (else the same one).
+BOTH = bytes([(v >> 4 ^ 3 or v % 16) << 4 | v % 16 for v in range(256)])
 BITS = bytes.maketrans(b'01', b'\0\1')
 
 
@@ -281,9 +287,9 @@ def solve(text):
     start = 7
     while n:
         size = (n + 7) // 8
-        state, away, free = read(text, size)
+        state, away, free = read(text, size, owner is not None)
         text = None                # its memory serves for the answers
-        some = settle(state, away, free, size, LATER if owner else FIRST)
+        some = settle(state, away, free, size, FIRST if owner is None else LATER if start <= 100 else LAST)
         grids, solved, bad, stuck = write(state, size, start)
         start += 31
         end = 1 << 8 * size
@@ -293,7 +299,7 @@ def solve(text):
             owner = more[:]
         else:
             solved = (some | bad) ^ end - 1
-            done = set()
+            done = {-1}            # the lines that only fill up belong to nobody
             for j in places(solved | end, n):
                 i = owner[j]
                 if i not in done:
@@ -309,32 +315,48 @@ def solve(text):
             for k in range(len(more) - 1, -1, -1):
                 if stuck >> more[k] & 1:
                     ways = each_way(lines.pop(k))
-                    extra += ways
-                    whose += [owner.pop(k)] * len(ways)
-        text = b''.join(lines)
-        owner += owner + whose
-        n = len(owner)
-        text = b''.join([text.translate(LOWER), text.translate(OTHER), *extra, FULL_GRID * (-n % 8)])
+                    i = owner.pop(k)
+                    # two ways to a line, an odd one with itself
+                    for x, y in zip(ways[::2], ways[1::2] + ways[-1:]):
+                        extra.append(bytes([v if v == w else v ^ (w & 15) << 4 for v, w in zip(x, y)]))
+                        whose.append(i)
+        whose = owner + whose
+        if not whose:
+            break
+        fill = -len(whose) % 4
+        whose += [-1] * fill
+        text = b''.join([*lines, *extra, FULL_GRID * fill]).translate(BOTH)
+        n = 2 * len(whose)
+        # read() puts four lines into the low half of every eight bits, and once more, with the other guess, above
+        owner = [0] * n
+        for k in range(4):
+            owner[k::8] = owner[k + 4::8] = whose[k::4]
     return out
 
 
 def main():
     bytes(1 << 25)                 # given back at once: from now on freed memory is kept for reuse
+    bytes(3 << 21)                 # the same once more, now from the heap: it grows in one step, not in many
     source = os.environ.get('MAKEFUN_INPUT_DIR', '/input')
     target = os.environ.get('MAKEFUN_OUTPUT_DIR', '/output')
     for name in os.listdir(source):
         if name.endswith('.in'):
-            path = os.path.join(source, name)
-            length = os.path.getsize(path)
+            f = os.open(source + '/' + name, os.O_RDONLY)
+            length = os.fstat(f).st_size
             text = bytearray(length)
-            with open(path, 'rb') as f:
-                f.readinto(text)
+            done = 0
+            while done < length:
+                done += os.readv(f, [memoryview(text)[done:]]) or length
+            os.close(f)
             if text[-1:] != b'\n':
                 text += b'\n'
             hand = [text]
             del text
-            with open(os.path.join(target, name[:-3] + '.out'), 'wb') as f:
-                f.write(memoryview(solve(hand.pop()))[:length])
+            out = memoryview(solve(hand.pop()))[:length]
+            f = os.open(target + '/' + name[:-3] + '.out', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666)
+            while out:
+                out = out[os.write(f, out):]
+            os.close(f)
 
 
 if __name__ == '__main__':
