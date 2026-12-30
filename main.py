@@ -30,7 +30,7 @@ def turn(a, b, c, d, m, n):
 
 def read(text, size):
     """8 * size puzzles as 9 lists of 27 numbers: what is ruled out (in a cell with a given the other digits), where
-    the digits stand, and one list for the cells that are taken."""
+    each digit does not stand, and one list for the cells where none stands."""
     ones = number(b'\1' * (3 * size), 'little')
     full = ones * 255
     m = ones * 0x33
@@ -38,16 +38,15 @@ def read(text, size):
     # a character is 0x30 + digit: two of them in one byte, and the threes taken off
     off = ones * 0x30 ^ (ones * 0x30) << 4
     state = []
-    own = []
-    taken = []
+    away = []
+    free = []
     for p in range(0, 81, 3):
         i, j, k = ORDER[p:p + 3]
         a, b, c, d, e, f, g, h = [number(text[q + i::656] + text[q + j::656] + text[q + k::656], 'little')
                                   for q in range(0, 656, 82)]
         a, b, c, d = turn(a ^ e << 4 ^ off, b ^ f << 4 ^ off, c ^ g << 4 ^ off, d ^ h << 4 ^ off, m, n)
-        given = a | b | c | d
-        taken.append(given)
-        blank = given ^ full
+        blank = (a | b | c | d) ^ full
+        free.append(blank)
         A = a ^ full; B = b ^ full; D = d ^ full
         d |= blank
         e = c | d; f = c ^ full | d
@@ -55,8 +54,8 @@ def read(text, size):
         # where each digit does not stand, nor a blank
         not_here = w | e, x | e, y | e, a | b | f, w | f, x | f, y | f, a | D, A | D
         state.append([v ^ blank for v in not_here])
-        own.append([v ^ full for v in not_here])
-    return [[*x] for x in zip(*state)], [[*x] for x in zip(*own)], taken
+        away.append(not_here)
+    return [[*x] for x in zip(*state)], [[*x] for x in zip(*away)], free
 
 
 def several(a, b, c, d, e, f, g, h, i, full):
@@ -68,22 +67,23 @@ def several(a, b, c, d, e, f, g, h, i, full):
     return y | n ^ (a ^ n | n ^ g)
 
 
-def cells(state, more, full):
+def cells(state, more):
     """A digit alone in its cell: ruled out in the other cells of the box. more: where a cell has several left."""
     for e in state:
         for p in 0, 9, 18:
             a, b, c, d, f, g, h, i, j = e[p:p + 9]
             A, B, C, D, F, G, H, I, J = more[p:p + 9]
-            A = (A | a) ^ full; B = (B | b) ^ full; C = (C | c) ^ full
-            D = (D | d) ^ full; F = (F | f) ^ full; G = (G | g) ^ full
-            H = (H | h) ^ full; I = (I | i) ^ full; J = (J | j) ^ full
-            t = A | B | C | D | F | G | H | I | J
+            # 1 where it is not alone. That is so in all nine cells or in eight, so the odd bit of the nine is 1 where
+            # it is alone nowhere. (Alone in two cells of a box: a wrong guess, and it stays wrong.)
+            A |= a; B |= b; C |= c; D |= d; F |= f; G |= g; H |= h; I |= i; J |= j
+            t = A ^ B ^ C ^ D ^ F ^ G ^ H ^ I ^ J
             e[p:p + 9] = (a | t ^ A, b | t ^ B, c | t ^ C, d | t ^ D, f | t ^ F, g | t ^ G, h | t ^ H, i | t ^ I,
                           j | t ^ J)
 
 
-def sweep(state, own, taken, size, full):
-    """Digit after digit, so that each one uses what the ones before have just placed.
+def sweep(state, away, free, size, full):
+    """Digit after digit, so that each one uses what the ones before have just placed. away: where the digit does not
+    stand; free: where none stands.
     1. It is out where another digit stands.
     2. Three boxes of a band: it stands once in each line and once in each box. Where no choice of the two other places
        is left, it is out in three cells at once.
@@ -93,9 +93,10 @@ def sweep(state, own, taken, size, full):
     D = 16 * size
     one = (1 << S) - 1
     two = (1 << D) - 1
-    for e, o in zip(state, own):
+    for e, o in zip(state, away):
+        others = [x ^ y for x, y in zip(free, o)]          # where another digit stands
         a, b, c, d, f, g, h, i, j, k, l, m, q, r, s, t, u, v, w, x, y, z, A, B, C, G, H = [
-            x | t ^ y for x, t, y in zip(e, taken, o)]
+            x | y for x, y in zip(e, others)]
         n0 = a & b & c; n1 = d & f & g; n2 = h & i & j
         n3 = k & l & m; n4 = q & r & s; n5 = t & u & v
         n6 = w & x & y; n7 = z & A & B; n8 = C & G & H
@@ -126,26 +127,25 @@ def sweep(state, own, taken, size, full):
         n0 = several(a, b, c, d, f, g, h, i, j, full)
         n1 = several(k, l, m, q, r, s, t, u, v, full)
         n2 = several(w, x, y, z, A, B, C, G, H, full)
-        o[:] = ((n0 | a) ^ full, (n0 | b) ^ full, (n0 | c) ^ full, (n0 | d) ^ full, (n0 | f) ^ full, (n0 | g) ^ full,
-                (n0 | h) ^ full, (n0 | i) ^ full, (n0 | j) ^ full, (n1 | k) ^ full, (n1 | l) ^ full, (n1 | m) ^ full,
-                (n1 | q) ^ full, (n1 | r) ^ full, (n1 | s) ^ full, (n1 | t) ^ full, (n1 | u) ^ full, (n1 | v) ^ full,
-                (n2 | w) ^ full, (n2 | x) ^ full, (n2 | y) ^ full, (n2 | z) ^ full, (n2 | A) ^ full, (n2 | B) ^ full,
-                (n2 | C) ^ full, (n2 | G) ^ full, (n2 | H) ^ full)
-        taken[:] = [x | y for x, y in zip(taken, o)]
+        o[:] = (n0 | a, n0 | b, n0 | c, n0 | d, n0 | f, n0 | g, n0 | h, n0 | i, n0 | j,
+                n1 | k, n1 | l, n1 | m, n1 | q, n1 | r, n1 | s, n1 | t, n1 | u, n1 | v,
+                n2 | w, n2 | x, n2 | y, n2 | z, n2 | A, n2 | B, n2 | C, n2 | G, n2 | H)
+        # it never stands where another one does, so this is: no other digit there, nor this one
+        free[:] = [x ^ y for x, y in zip(others, o)]
 
 
-def settle(state, own, taken, size, turns):
+def settle(state, away, free, size, turns):
     """Returns which puzzles had an open cell before the last sweep. A grid that was full then, has no cell without a
     digit now and lacks no digit (write() looks) is a solution: the last sweep saw every line, column and box."""
     full = (1 << 24 * size) - 1
-    more = [x ^ full for x in taken]                   # nothing is ruled out yet in a blank: no need to count
+    more = free[:]                                     # nothing is ruled out yet in a blank: no need to count
     for left in range(turns, 0, -1):
         if left < turns:
             more = [several(*x, full) for x in zip(*state)]
-        cells(state, more, full)
-        sweep(state, own, taken, size, full)
-    for e, o in zip(state, own):
-        e[:] = [x | t ^ y for x, t, y in zip(e, taken, o)]
+        cells(state, more)
+        sweep(state, away, free, size, full)
+    for e, o in zip(state, away):
+        e[:] = [x | t ^ y for x, t, y in zip(e, free, o)]
     some = 0
     for x in more:
         some |= x
@@ -260,9 +260,9 @@ def solve(text):
     start = 7
     while n:
         size = (n + 7) // 8
-        state, own, taken = read(text, size)
+        state, away, free = read(text, size)
         text = None                # its memory serves for the answers
-        some = settle(state, own, taken, size, LATER if owner else FIRST)
+        some = settle(state, away, free, size, LATER if owner else FIRST)
         grids, solved, bad, stuck = write(state, size, start)
         start += 31
         end = 1 << 8 * size
