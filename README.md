@@ -1,0 +1,16 @@
+# Twelve thousand sudokus side by side
+
+[![make.fun](https://make.fun/badge/u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878.svg)](https://make.fun/bounty/u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878?utm_source=github&utm_medium=readme&utm_campaign=u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878)
+[![rank](https://make.fun/badge/u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878/ST221/sudokus-side-by-side/rank.svg)](https://make.fun/bounty/u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878)
+[![reward](https://make.fun/badge/u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878/ST221/sudokus-side-by-side/reward.svg)](https://make.fun/bounty/u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878?utm_source=github&utm_medium=readme&utm_campaign=u-anhtan7d123-9x9-sudoku-blitz-fastest-exact-batch-4c839878)
+
+Solves a file of 9x9 sudokus, one a line, 0 for a blank. Python 3.13, standard library only, one file.
+
+`python3 main.py` reads each `.in` file in `/input` and writes the solved grids to `/output`. `MAKEFUN_INPUT_DIR` and `MAKEFUN_OUTPUT_DIR` name other folders.
+
+- A long whole number holds one bit for every puzzle and three boxes that share neither a band nor a stack. 27 numbers make a digit, and no step looks at a single puzzle.
+- Digit after digit: out where another digit stands, out of the lines that the other two boxes of the band and of the stack need, placed where a box has one place left. Each digit uses at once what the one before has placed.
+- An AND of long numbers takes three times as long as an OR or XOR in CPython, so digits are counted with full adders that hardly need any.
+- About three puzzles in ten need a guess. They are written out as text, a cell with two digits left as one character that holds both. Two look-up tables turn the lines into both guesses, and these are solved side by side again.
+- A guess counts as solved only if its grid was full before the last look at all lines, columns and boxes, and nothing broke in it.
+- When the answers are written and the file is closed, `os._exit(0)` ends the program at once.

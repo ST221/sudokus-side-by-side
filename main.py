@@ -68,9 +68,8 @@ def several(a, b, c, d, e, f, g, h, i, full):
     return y | n ^ (a ^ n | n ^ g)
 
 
-def cells(state, full):
-    """A digit alone in its cell: ruled out in the other cells of the box. Returns where a cell had several left."""
-    more = [several(*x, full) for x in zip(*state)]
+def cells(state, more, full):
+    """A digit alone in its cell: ruled out in the other cells of the box. more: where a cell has several left."""
     for e in state:
         for p in 0, 9, 18:
             a, b, c, d, f, g, h, i, j = e[p:p + 9]
@@ -81,7 +80,6 @@ def cells(state, full):
             t = A | B | C | D | F | G | H | I | J
             e[p:p + 9] = (a | t ^ A, b | t ^ B, c | t ^ C, d | t ^ D, f | t ^ F, g | t ^ G, h | t ^ H, i | t ^ I,
                           j | t ^ J)
-    return more
 
 
 def sweep(state, own, taken, size, full):
@@ -140,8 +138,11 @@ def settle(state, own, taken, size, turns):
     """Returns which puzzles had an open cell before the last sweep. A grid that was full then, has no cell without a
     digit now and lacks no digit (write() looks) is a solution: the last sweep saw every line, column and box."""
     full = (1 << 24 * size) - 1
-    for _ in range(turns):
-        more = cells(state, full)
+    more = [x ^ full for x in taken]                   # nothing is ruled out yet in a blank: no need to count
+    for left in range(turns, 0, -1):
+        if left < turns:
+            more = [several(*x, full) for x in zip(*state)]
+        cells(state, more, full)
         sweep(state, own, taken, size, full)
     for e, o in zip(state, own):
         e[:] = [x | t ^ y for x, t, y in zip(e, taken, o)]
@@ -307,6 +308,8 @@ def main():
             text = bytearray(length)
             with open(path, 'rb') as f:
                 f.readinto(text)
+            if text[-1:] != b'\n':
+                text += b'\n'
             hand = [text]
             del text
             with open(os.path.join(target, name[:-3] + '.out'), 'wb') as f:
