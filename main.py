@@ -18,6 +18,7 @@ ORDER = [27 * i + p // 3 * 9 + (i + g) % 3 * 3 + p % 3 for g in range(3) for p i
 NINE = [27 * (b // 3) + p // 3 * 9 + b % 3 * 3 + p % 3 for p in range(9) for b in range(9)]
 FEW = 700                     # so few lines are worked that way
 FIRST = 9                     # turns for all puzzles
+TRIOS = 4                     # with so many of them left full_lines() looks, once: it costs a third of a turn
 LATER = 6                     # turns for guesses
 LAST = 4                      # turns from the fifth round on, and for few lines
 
@@ -192,6 +193,28 @@ def fold(x, size, wide):
     return (x | x >> 8 * size | x >> 16 * size) & (1 << 8 * size) - 1
 
 
+def full_lines(state, step):
+    """Three cells of a line in a box hold three digits: where three digits are sure to stand there, all others are out.
+    Only for three boxes in a number. step: 1 for the lines, 3 for the columns of a box."""
+    for p in range(0, 27, 9):
+        lines = [range(p + q * (4 - step), p + q * (4 - step) + 3 * step, step) for q in range(3)]
+        sure = []
+        for e in state:
+            x, y, z = [e[i] & e[j] & e[k] for i, j, k in lines]
+            sure.append((y & z, x & z, x & y))         # out in both other lines
+        for line, digits in zip(lines, zip(*sure)):
+            a, b, c, d, e, f, g, h, i = digits
+            x = a ^ b; m = a ^ (x & (a ^ c)); a = x ^ c
+            x = d ^ e; m |= d ^ (x & (d ^ f)); d = x ^ f
+            x = g ^ h; m |= g ^ (x & (g ^ i)); g = x ^ i
+            x = a ^ d
+            m = (x ^ g) & (m | a ^ (x & (a ^ g)))      # three are; more only in a puzzle without a solution
+            for e, x in zip(state, digits):
+                x = (m | x) ^ x
+                for i in line:
+                    e[i] |= x
+
+
 def settle(state, away, free, size, turns, wide):
     """Returns which puzzles had an open cell before the last sweep. A grid that was full then, has no cell without a
     digit now and lacks no digit (write() looks) is a solution: the last sweep saw every line, column and box."""
@@ -200,6 +223,9 @@ def settle(state, away, free, size, turns, wide):
     more = free[:]                                     # nothing is ruled out yet in a blank: no need to count
     for left in range(turns, 0, -1):
         if left < turns:
+            if turns == FIRST and left == TRIOS:
+                full_lines(state, 1)
+                full_lines(state, 3)
             more = [several(*x, full) for x in zip(*state)]
         cells(state, more)
         step(state, away, free, size, full)
