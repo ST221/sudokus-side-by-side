@@ -14,9 +14,12 @@ number = int.from_bytes
 FULL_GRID = b'123456789456789123789123456231564897564897231897231564312645978645978312978312645\n'
 # Box i of group g stands in band i and stack i + g. The cells in the order of the numbers: group, place, box.
 ORDER = [27 * i + p // 3 * 9 + (i + g) % 3 * 3 + p % 3 for g in range(3) for p in range(9) for i in range(3)]
+# The same for few lines: nine numbers a digit, each with all nine boxes. A third of the operations, on longer numbers.
+NINE = [27 * (b // 3) + p // 3 * 9 + b % 3 * 3 + p % 3 for p in range(9) for b in range(9)]
+FEW = 700                     # so few lines are worked that way
 FIRST = 9                     # turns for all puzzles
 LATER = 6                     # turns for guesses
-LAST = 4                      # turns from the fifth round on: few lines are left, and a turn costs as much for few
+LAST = 4                      # turns from the fifth round on, and for few lines
 
 
 def turn(a, b, c, d, m, n):
@@ -29,11 +32,11 @@ def turn(a, b, c, d, m, n):
     return a, b, c, d
 
 
-def read(text, size, both):
+def read(text, size, both, order, wide):
     """8 * size puzzles as 9 lists of 27 numbers: what is ruled out (in a cell with a given the other digits), where
     each digit does not stand, and one list for the cells where none stands. both: 4 * size lines that hold two
-    guesses each."""
-    ones = number(b'\1' * (3 * size), 'little')
+    guesses each. wide: the boxes in a number, 3 (order is ORDER) or 9 (NINE, only with both)."""
+    ones = number(b'\1' * (wide * size), 'little')
     full = ones * 255
     m = ones * 0x33
     n = ones * 0x55
@@ -42,9 +45,12 @@ def read(text, size, both):
     state = []
     away = []
     free = []
-    for p in range(0, 81, 3):
-        i, j, k = ORDER[p:p + 3]
-        if both:
+    for p in range(0, 81, wide):
+        i, j, k, *_ = places = order[p:p + wide]
+        if wide > 3:
+            a, b, c, d = turn(*[number(b''.join([text[q + i::328] for i in places]), 'little')
+                                for q in (0, 82, 164, 246)], m, n)
+        elif both:
             # a byte is one digit for each guess, as solve() made it
             a, b, c, d = turn(*[number(text[q + i::328] + text[q + j::328] + text[q + k::328], 'little')
                                 for q in (0, 82, 164, 246)], m, n)
@@ -77,7 +83,7 @@ def several(a, b, c, d, e, f, g, h, i, full):
 def cells(state, more):
     """A digit alone in its cell: ruled out in the other cells of the box. more: where a cell has several left."""
     for e in state:
-        for p in 0, 9, 18:
+        for p in range(0, len(e), 9):
             a, b, c, d, f, g, h, i, j = e[p:p + 9]
             A, B, C, D, F, G, H, I, J = more[p:p + 9]
             # 1 where it is not alone. That is so in all nine cells or in eight, so the odd bit of the nine is 1 where
@@ -141,29 +147,70 @@ def sweep(state, away, free, size, full):
         free[:] = [x ^ y for x, y in zip(others, o)]
 
 
-def settle(state, away, free, size, turns):
+def sweep_nine(state, away, free, size, full):
+    """The same steps with nine boxes in a number, band after band: now both kinds of lines need the numbers turned."""
+    S = 8 * size
+    one = (1 << S) - 1
+    first = one | one << 3 * S | one << 6 * S          # the first box of each band
+    both = first | first << S                          # the first two
+    three = (1 << 3 * S) - 1
+    six = (1 << 6 * S) - 1
+    D = 2 * S
+    T = 3 * S
+    W = 6 * S
+    for e, o in zip(state, away):
+        others = [x ^ y for x, y in zip(free, o)]
+        a, b, c, d, f, g, h, i, j = [x | y for x, y in zip(e, others)]
+        # the three lines of each box, out or not: as the next box of the band sees them, and as the one after
+        n = a & b & c, d & f & g, h & i & j
+        k, l, m = [(x & both) << S | x >> D & first for x in n]
+        q, r, s = [x >> S & both | (x & first) << D for x in n]
+        p = (l | s) & (m | r); a |= p; b |= p; c |= p
+        p = (k | s) & (m | q); d |= p; f |= p; g |= p
+        p = (k | r) & (l | q); h |= p; i |= p; j |= p
+        n = a & d & h, b & f & i, c & g & j
+        k, l, m = [(x & six) << T | x >> W for x in n]
+        q, r, s = [x >> T | (x & three) << W for x in n]
+        p = (l | s) & (m | r); a |= p; d |= p; h |= p
+        p = (k | s) & (m | q); b |= p; f |= p; i |= p
+        p = (k | r) & (l | q); c |= p; g |= p; j |= p
+        e[:] = a, b, c, d, f, g, h, i, j
+        x = several(a, b, c, d, f, g, h, i, j, full)
+        o[:] = [x | y for y in e]
+        free[:] = [x ^ y for x, y in zip(others, o)]
+
+
+def fold(x, size, wide):
+    """The bits that any box of a number has."""
+    if wide > 3:
+        x |= x >> 24 * size | x >> 48 * size
+    return (x | x >> 8 * size | x >> 16 * size) & (1 << 8 * size) - 1
+
+
+def settle(state, away, free, size, turns, wide):
     """Returns which puzzles had an open cell before the last sweep. A grid that was full then, has no cell without a
     digit now and lacks no digit (write() looks) is a solution: the last sweep saw every line, column and box."""
-    full = (1 << 24 * size) - 1
+    full = (1 << 8 * wide * size) - 1
+    step = sweep if wide == 3 else sweep_nine
     more = free[:]                                     # nothing is ruled out yet in a blank: no need to count
     for left in range(turns, 0, -1):
         if left < turns:
             more = [several(*x, full) for x in zip(*state)]
         cells(state, more)
-        sweep(state, away, free, size, full)
+        step(state, away, free, size, full)
     for e, o in zip(state, away):
         e[:] = [x | t ^ y for x, t, y in zip(e, free, o)]
     some = 0
     for x in more:
         some |= x
-    return (some | some >> 8 * size | some >> 16 * size) & (1 << 8 * size) - 1
+    return fold(some, size, wide)
 
 
-def write(state, size, start):
+def write(state, size, start, order, wide):
     """The grids as text: a known digit, 0 for a cell with more than one left, and in one cell with two digits left,
     if there is one, both: 0x30 + the lower one + 16 * the other, added without carry. Also which puzzles are solved,
     which cannot be, and which got no such cell. The search for the cell begins somewhere else with another start."""
-    full = (1 << 24 * size) - 1
+    full = (1 << 8 * wide * size) - 1
     known = []
     pairs = []
     some = 0
@@ -186,38 +233,49 @@ def write(state, size, start):
         bad |= a & b & c & d & e & f & g & h & i
     s = 8 * size
     one = (1 << s) - 1
-    solved = ((some | some >> s | some >> 2 * s) & one) ^ one
-    bad = (bad | bad >> s | bad >> 2 * s) & one
+    solved = fold(some, size, wide) ^ one
+    bad = fold(bad, size, wide)
     todo = one ^ solved
     # The three cells of a number one after the other: soon every puzzle has its cell, and later numbers have none.
-    where = [0] * 27
-    for p in range(27):
-        p = (10 * p + start) % 27
-        x = pairs[p].to_bytes(3 * size, 'little')
-        a = number(x[:size], 'little') & todo
-        todo ^= a
-        b = number(x[size:2 * size], 'little') & todo
-        todo ^= b
-        c = number(x[2 * size:], 'little') & todo
-        todo ^= c
-        where[p] = a | b << s | c << 2 * s
-        if not todo:
-            break
-    ones =number(b'\1' * (3 * size), 'little')
+    where = [0] * (81 // wide)
+    if wide > 3:
+        pairs = [x.to_bytes(9 * size, 'little') for x in pairs]
+        for p in range(81):
+            # the cells in the same order as with three boxes: guesses close together would solve less
+            p, i = divmod(p, 3)
+            g, p = divmod((10 * p + start) % 27, 9)
+            k = 3 * i + (i + g) % 3
+            a = number(pairs[p][k * size:k * size + size], 'little') & todo
+            if a:
+                todo ^= a
+                where[p] |= a << k * s
+                if not todo:
+                    break
+    else:
+        for p in range(27):
+            p = (10 * p + start) % 27
+            x = pairs[p].to_bytes(3 * size, 'little')
+            for k in 0, 1, 2:
+                a = number(x[k * size:k * size + size], 'little') & todo
+                todo ^= a
+                where[p] |= a << k * s
+            if not todo:
+                break
+    ones = number(b'\1' * (wide * size), 'little')
     fifteen = ones * 15
     m = ones * 0x33
     n5 = ones * 0x55
     top = ones * 48
     S = 2 * size
-    T = 3 * size
+    T = wide * size
     text = bytearray(b'\n') * (656 * size)
     p = 0
     for (a, b, c, d, e, f, g, h, i), k, w in zip(zip(*state), known, where):
         y = f ^ g
-        if not w:
+        if not w and wide == 3:
             # no guess here. Of a known cell one digit is left: its bits are the odd bits of the digits that have them.
             low = turn((a ^ c ^ e ^ g ^ i ^ full) & k, (b ^ c ^ y) & k, (d ^ e ^ y) & k, (h ^ i) & k, m, n5)
-            i, j, k = ORDER[p:p + 3]
+            i, j, k = order[p:p + 3]
             p += 3
             for q, x in zip((0, 82, 164, 246), low):
                 y = x & fifteen
@@ -244,19 +302,25 @@ def write(state, size, start):
         low = turn(b0 & k, b1 & k, b2 & k, b3 & k, m, n5)
         two = turn((a ^ c ^ e ^ g ^ i ^ full ^ b0) & w, (b ^ c ^ y ^ b1) & w, (d ^ e ^ y ^ b2) & w, (h ^ i ^ b3) & w,
                    m, n5)
-        i, j, k = ORDER[p:p + 3]
-        p += 3
+        i, j, k, *_ = places = order[p:p + wide]
+        p += wide
         for q, x, y in zip((0, 82, 164, 246), low, two):
             # each holds two puzzles in a byte: now one number a puzzle, with both digits in a byte
             t = (x >> 4 ^ y) & fifteen
             x = (x ^ t << 4 ^ top).to_bytes(T, 'little')
+            y = (y ^ t ^ top).to_bytes(T, 'little')
+            if wide > 3:
+                for v, i in enumerate(places):
+                    v *= size
+                    text[q + i::656] = x[v:v + size]
+                    text[q + i + 328::656] = y[v:v + size]
+                continue
             text[q + i::656] = x[:size]
             text[q + j::656] = x[size:S]
             text[q + k::656] = x[S:]
-            x = (y ^ t ^ top).to_bytes(T, 'little')
-            text[q + i + 328::656] = x[:size]
-            text[q + j + 328::656] = x[size:S]
-            text[q + k + 328::656] = x[S:]
+            text[q + i + 328::656] = y[:size]
+            text[q + j + 328::656] = y[size:S]
+            text[q + k + 328::656] = y[S:]
     return text, solved, bad, todo
 
 
@@ -287,10 +351,12 @@ def solve(text):
     start = 7
     while n:
         size = (n + 7) // 8
-        state, away, free = read(text, size, owner is not None)
+        wide, order = (3, ORDER) if owner is None or n > FEW else (9, NINE)
+        turns = FIRST if owner is None else LATER if start <= 100 and wide == 3 else LAST
+        state, away, free = read(text, size, owner is not None, order, wide)
         text = None                # its memory serves for the answers
-        some = settle(state, away, free, size, FIRST if owner is None else LATER if start <= 100 else LAST)
-        grids, solved, bad, stuck = write(state, size, start)
+        some = settle(state, away, free, size, turns, wide)
+        grids, solved, bad, stuck = write(state, size, start, order, wide)
         start += 31
         end = 1 << 8 * size
         if owner is None:
