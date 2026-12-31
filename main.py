@@ -113,29 +113,34 @@ def sweep(state, away, free, size, full):
         n0 = a & b & c; n1 = d & f & g; n2 = h & i & j
         n3 = k & l & m; n4 = q & r & s; n5 = t & u & v
         n6 = w & x & y; n7 = z & A & B; n8 = C & G & H
-        p = (n4 | n8) & (n5 | n7); a |= p; b |= p; c |= p
-        p = (n3 | n8) & (n5 | n6); d |= p; f |= p; g |= p
-        p = (n3 | n7) & (n4 | n6); h |= p; i |= p; j |= p
-        p = (n1 | n8) & (n2 | n7); k |= p; l |= p; m |= p
-        p = (n0 | n8) & (n2 | n6); q |= p; r |= p; s |= p
-        p = (n0 | n7) & (n1 | n6); t |= p; u |= p; v |= p
-        p = (n1 | n5) & (n2 | n4); w |= p; x |= p; y |= p
-        p = (n0 | n5) & (n2 | n3); z |= p; A |= p; B |= p
-        p = (n0 | n4) & (n1 | n3); C |= p; G |= p; H |= p
+        # the six ways to give the three lines to the three boxes, 1 where a way is closed; a line of a box is on two
+        E = n0 | n4 | n8; F = n1 | n5 | n6; I = n2 | n3 | n7
+        J = n0 | n5 | n7; K = n1 | n3 | n8; L = n2 | n4 | n6
+        p = E & J; a |= p; b |= p; c |= p
+        p = F & K; d |= p; f |= p; g |= p
+        p = I & L; h |= p; i |= p; j |= p
+        p = I & K; k |= p; l |= p; m |= p
+        p = E & L; q |= p; r |= p; s |= p
+        p = F & J; t |= p; u |= p; v |= p
+        p = F & L; w |= p; x |= p; y |= p
+        p = I & J; z |= p; A |= p; B |= p
+        p = E & K; C |= p; G |= p; H |= p
         n0 = a & d & h; n1 = b & f & i; n2 = c & g & j
         n3 = k & q & t; n4 = l & r & u; n5 = m & s & v
         n6 = w & z & C; n7 = x & A & G; n8 = y & B & H
         n3 = (n3 & two) << S | n3 >> D; n4 = (n4 & two) << S | n4 >> D; n5 = (n5 & two) << S | n5 >> D
         n6 = (n6 & one) << D | n6 >> S; n7 = (n7 & one) << D | n7 >> S; n8 = (n8 & one) << D | n8 >> S
-        p = (n4 | n8) & (n5 | n7); a |= p; d |= p; h |= p
-        p = (n3 | n8) & (n5 | n6); b |= p; f |= p; i |= p
-        p = (n3 | n7) & (n4 | n6); c |= p; g |= p; j |= p
-        p = (n1 | n8) & (n2 | n7); p = (p & one) << D | p >> S; k |= p; q |= p; t |= p
-        p = (n0 | n8) & (n2 | n6); p = (p & one) << D | p >> S; l |= p; r |= p; u |= p
-        p = (n0 | n7) & (n1 | n6); p = (p & one) << D | p >> S; m |= p; s |= p; v |= p
-        p = (n1 | n5) & (n2 | n4); p = (p & two) << S | p >> D; w |= p; z |= p; C |= p
-        p = (n0 | n5) & (n2 | n3); p = (p & two) << S | p >> D; x |= p; A |= p; G |= p
-        p = (n0 | n4) & (n1 | n3); p = (p & two) << S | p >> D; y |= p; B |= p; H |= p
+        E = n0 | n4 | n8; F = n1 | n5 | n6; I = n2 | n3 | n7
+        J = n0 | n5 | n7; K = n1 | n3 | n8; L = n2 | n4 | n6
+        p = E & J; a |= p; d |= p; h |= p
+        p = F & K; b |= p; f |= p; i |= p
+        p = I & L; c |= p; g |= p; j |= p
+        p = I & K; p = (p & one) << D | p >> S; k |= p; q |= p; t |= p
+        p = E & L; p = (p & one) << D | p >> S; l |= p; r |= p; u |= p
+        p = F & J; p = (p & one) << D | p >> S; m |= p; s |= p; v |= p
+        p = F & L; p = (p & two) << S | p >> D; w |= p; z |= p; C |= p
+        p = I & J; p = (p & two) << S | p >> D; x |= p; A |= p; G |= p
+        p = E & K; p = (p & two) << S | p >> D; y |= p; B |= p; H |= p
         e[:] = a, b, c, d, f, g, h, i, j, k, l, m, q, r, s, t, u, v, w, x, y, z, A, B, C, G, H
         n0 = several(a, b, c, d, f, g, h, i, j, full)
         n1 = several(k, l, m, q, r, s, t, u, v, full)
