@@ -81,6 +81,18 @@ def several(a, b, c, d, e, f, g, h, i, full):
     return y | n ^ (a ^ n | n ^ g)
 
 
+def begin(o, free, full):
+    """Of a digit, o: where it does not stand. That becomes what is ruled out: in a cell with a given the other digits,
+    in a box with this digit given all its other cells. Returned: 1 in the boxes where it is given."""
+    placed = []
+    for p in range(0, len(o), 9):
+        a, b, c, d, e, f, g, h, i = o[p:p + 9]
+        t = a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ i          # nine ones, or eight where it is given
+        placed.append(t ^ full)
+        o[p:p + 9] = [x ^ y | x ^ t for x, y in zip(o[p:p + 9], free[p:p + 9])]
+    return placed
+
+
 def cells(state, more):
     """A digit alone in its cell: ruled out in the other cells of the box. more: where a cell has several left."""
     for e in state:
@@ -95,9 +107,10 @@ def cells(state, more):
                           j | t ^ J)
 
 
-def sweep(state, away, free, size, full):
-    """Digit after digit, so that each one uses what the ones before have just placed. away: where the digit does not
-    stand; free: where none stands.
+def sweep(state, placed, taken, size, full):
+    """Digit after digit, so that each one uses what the ones before have just placed. placed: a number for each nine
+    places, 1 in the boxes where the digit stands; taken: where any digit stands. The digit itself stands where it is
+    placed and not ruled out, so no table is kept of that.
     1. It is out where another digit stands.
     2. Three boxes of a band: it stands once in each line and once in each box. Where no choice of the two other places
        is left, it is out in three cells at once.
@@ -107,10 +120,13 @@ def sweep(state, away, free, size, full):
     D = 16 * size
     one = (1 << S) - 1
     two = (1 << D) - 1
-    for e, o in zip(state, away):
-        others = [x ^ y for x, y in zip(free, o)]          # where another digit stands
+    for e, o in zip(state, placed):
+        X, Y, Z = o
+        # taken ^ placed: in a box without the digit, where another one stands; in a box with it, where none stands, and
+        # there it is out as well. Its own cell stays, and where another one stands it is out already.
         a, b, c, d, f, g, h, i, j, k, l, m, q, r, s, t, u, v, w, x, y, z, A, B, C, G, H = [
-            x | y for x, y in zip(e, others)]
+            x | y ^ z for x, y, z in zip(e, taken, (X, X, X, X, X, X, X, X, X, Y, Y, Y, Y, Y, Y, Y, Y, Y,
+                                                     Z, Z, Z, Z, Z, Z, Z, Z, Z))]
         n0 = a & b & c; n1 = d & f & g; n2 = h & i & j
         n3 = k & l & m; n4 = q & r & s; n5 = t & u & v
         n6 = w & x & y; n7 = z & A & B; n8 = C & G & H
@@ -143,17 +159,16 @@ def sweep(state, away, free, size, full):
         p = I & J; p = (p & two) << S | p >> D; x |= p; A |= p; G |= p
         p = E & K; p = (p & two) << S | p >> D; y |= p; B |= p; H |= p
         e[:] = a, b, c, d, f, g, h, i, j, k, l, m, q, r, s, t, u, v, w, x, y, z, A, B, C, G, H
-        n0 = several(a, b, c, d, f, g, h, i, j, full)
-        n1 = several(k, l, m, q, r, s, t, u, v, full)
-        n2 = several(w, x, y, z, A, B, C, G, H, full)
-        o[:] = (n0 | a, n0 | b, n0 | c, n0 | d, n0 | f, n0 | g, n0 | h, n0 | i, n0 | j,
-                n1 | k, n1 | l, n1 | m, n1 | q, n1 | r, n1 | s, n1 | t, n1 | u, n1 | v,
-                n2 | w, n2 | x, n2 | y, n2 | z, n2 | A, n2 | B, n2 | C, n2 | G, n2 | H)
-        # it never stands where another one does, so this is: no other digit there, nor this one
-        free[:] = [x ^ y for x, y in zip(others, o)]
+        X = several(a, b, c, d, f, g, h, i, j, full) ^ full
+        Y = several(k, l, m, q, r, s, t, u, v, full) ^ full
+        Z = several(w, x, y, z, A, B, C, G, H, full) ^ full
+        o[:] = X, Y, Z
+        # placed and not ruled out: (z | y) ^ y, without an AND
+        taken[:] = [x | (z | y) ^ y for x, y, z in zip(taken, e, (X, X, X, X, X, X, X, X, X, Y, Y, Y, Y, Y, Y, Y, Y, Y,
+                                                                 Z, Z, Z, Z, Z, Z, Z, Z, Z))]
 
 
-def sweep_nine(state, away, free, size, full):
+def sweep_nine(state, placed, taken, size, full):
     """The same steps with nine boxes in a number, band after band: now both kinds of lines need the numbers turned."""
     S = 8 * size
     one = (1 << S) - 1
@@ -164,9 +179,9 @@ def sweep_nine(state, away, free, size, full):
     D = 2 * S
     T = 3 * S
     W = 6 * S
-    for e, o in zip(state, away):
-        others = [x ^ y for x, y in zip(free, o)]
-        a, b, c, d, f, g, h, i, j = [x | y for x, y in zip(e, others)]
+    for e, o in zip(state, placed):
+        x, = o
+        a, b, c, d, f, g, h, i, j = [y | z ^ x for y, z in zip(e, taken)]
         # the three lines of each box, out or not: as the next box of the band sees them, and as the one after
         n = a & b & c, d & f & g, h & i & j
         k, l, m = [(x & both) << S | x >> D & first for x in n]
@@ -181,9 +196,8 @@ def sweep_nine(state, away, free, size, full):
         p = (k | s) & (m | q); b |= p; f |= p; i |= p
         p = (k | r) & (l | q); c |= p; g |= p; j |= p
         e[:] = a, b, c, d, f, g, h, i, j
-        x = several(a, b, c, d, f, g, h, i, j, full)
-        o[:] = [x | y for y in e]
-        free[:] = [x ^ y for x, y in zip(others, o)]
+        o[0] = x = several(a, b, c, d, f, g, h, i, j, full) ^ full
+        taken[:] = [z | (x | y) ^ y for y, z in zip(e, taken)]
 
 
 def fold(x, size, wide):
@@ -215,22 +229,22 @@ def full_lines(state, step):
                     e[i] |= x
 
 
-def settle(state, away, free, size, turns, wide):
+def settle(state, placed, taken, size, turns, wide):
     """Returns which puzzles had an open cell before the last sweep. A grid that was full then, has no cell without a
     digit now and lacks no digit (write() looks) is a solution: the last sweep saw every line, column and box."""
     full = (1 << 8 * wide * size) - 1
     step = sweep if wide == 3 else sweep_nine
-    more = free[:]                                     # nothing is ruled out yet in a blank: no need to count
+    more = [x ^ full for x in taken]                   # nothing is ruled out yet in a blank: no need to count
     for left in range(turns, 0, -1):
         if left < turns:
             if turns == FIRST and left == TRIOS:
                 full_lines(state, 1)
                 full_lines(state, 3)
             more = [several(*x, full) for x in zip(*state)]
-        cells(state, more)
-        step(state, away, free, size, full)
-    for e, o in zip(state, away):
-        e[:] = [x | t ^ y for x, t, y in zip(e, free, o)]
+            cells(state, more)                         # before the first turn begin() has done it
+        step(state, placed, taken, size, full)
+    for e, o in zip(state, placed):
+        e[:] = [x | t ^ o[p // 9] for p, (x, t) in enumerate(zip(e, taken))]
     some = 0
     for x in more:
         some |= x
@@ -260,12 +274,13 @@ def linked(state, none, group, full):
     return a, b, c, d, f, g, h, i, j
 
 
-def write(state, size, start, order, wide, every):
+def write(state, size, start, order, wide, text):
     """The grids as text: a known digit, 0 for a cell with more than one left, and in one cell with two digits left,
     if there is one, both: 0x30 + the lower one + 16 * the other, added without carry. Also which puzzles are solved,
     which cannot be, and which got no such cell. The search for the cell begins somewhere else with another start.
-    every: one text with a line for each puzzle. If not, eight texts, one for each bit of a byte, that hold the lines
-    upright: line t is every size-th character from t on. Most lines are never asked for, and need not be put together."""
+    text: lines of 81 digits to write the grids into, a line for each puzzle. If None, eight lists of 82 pieces, one for
+    each bit of a byte, that hold the lines upright when joined: line t is every size-th character from t on. Most lines
+    are never asked for, and need not be put together."""
     full = (1 << 8 * wide * size) - 1
     known = []
     pairs = []
@@ -330,7 +345,9 @@ def write(state, size, start, order, wide, every):
     n5 = ones * 0x55
     top = ones * 48
     T = wide * size
-    text = bytearray(b'\n') * (656 * size) if every else [[b'\n' * size] * 82 for _ in range(8)]
+    every = text is not None
+    if not every:
+        text = [[b'\n' * size] * 82 for _ in range(8)]
     p = 0
     for (a, b, c, d, e, f, g, h, i), k, w in zip(zip(*state), known, where):
         # the bits of all digits left, added without carry: where one is left, that digit
@@ -373,7 +390,7 @@ def write(state, size, start, order, wide, every):
                     t[i] = x[v:v + size]
                     u[i] = y[v:v + size]
                     v += size
-    return text if every else [bytearray().join(x) for x in text], solved, bad, todo
+    return text, solved, bad, todo
 
 
 # For the characters that write() makes: the lower digit + 16 * the other one of a cell with two (else the same one).
@@ -403,13 +420,13 @@ def each_way(line):
     return [line[:k] + b'%d' % v + line[k + 1:] for v in range(1, 10) if 48 + v not in seen]
 
 
-def solve(text):
-    """The solved grids, for lines of 81 digits; a few lines more than puzzles may stand at the end.
+def solve(text, n):
+    """Writes the solved grids over the puzzles: n lines of 81 digits in a bytearray, and full grids behind them up to a
+    multiple of eight lines.
 
     Every table is dropped before the next large one is made. In a sandbox a page of memory used for the first time
     costs more than the work done on it, and how many there are is decided by the most memory held at one moment."""
-    n = len(text) // 82
-    text += FULL_GRID * (-n % 8)
+    out = text
     whose = None                   # where the answer to each line goes; none yet: every line is a puzzle
     start = 7
     while n:
@@ -418,25 +435,31 @@ def solve(text):
         turns = FIRST if whose is None else LATER if wide == 3 else LAST + (n > MANY)
         away, free = read(text, size, whose is not None, order, wide)
         text = None
-        # what is ruled out: in a cell with a given the other digits, in a blank nothing yet
-        state = [[x ^ y for x, y in zip(o, free)] for o in away]
-        some = settle(state, away, free, size, turns, wide)
+        full = (1 << 8 * wide * size) - 1
+        placed = [begin(o, free, full) for o in away]
+        state = away                                   # begin() has made it what is ruled out
+        taken = [x ^ full for x in free]
         away = free = None
-        grids, solved, bad, stuck = write(state, size, start, order, wide, whose is None)
+        some = settle(state, placed, taken, size, turns, wide)
+        placed = taken = None
+        grids, solved, bad, stuck = write(state, size, start, order, wide, out if whose is None else None)
         state = None
         start += 31
         end = 1 << 8 * size
         if whose is None:
-            out = grids
             go = solved ^ end - 1
             stuck &= go
             whose = [*compress(range(0, 82 * n, 82), flags(go ^ stuck | end))]
-            lines = [out[i:i + 82] for i in whose]
+            # joined a few hundred at a time: so many single lines at once would need fresh memory
+            lines = [b''.join([out[i:i + 82] for i in whose[j:j + 400]]) for j in range(0, len(whose), 400)]
             rare = [(82 * j, out[82 * j:82 * j + 82]) for j in few(stuck)]
         else:
             solved = (some | bad) ^ end - 1
             go = (solved | bad) ^ end - 1
             stuck &= go
+            # joined only now that the tables are gone, and the pieces of each text are dropped before the next one
+            for k in range(8):
+                grids[k] = bytearray().join(grids[k])
             # read() put four lines into the low half of every eight bits, and once more, with the other guess, above
             parts = [*zip(grids, [whose[k::4] for k in range(4)] * 2, range(8))]
             done = set()
@@ -453,8 +476,10 @@ def solve(text):
             for text, w, k in parts:
                 w = [*compress(w, sure[k::8])]
                 text = bytes(text)
-                lines += [text[t::size] for t, i in zip(compress(range(size), sure[k::8]), w) if i not in done]
-                whose += [i for i in w if i not in done]
+                text = b''.join([text[t::size] for t, i in zip(compress(range(size), sure[k::8]), w) if i not in done])
+                if text:
+                    lines.append(text)
+                    whose += [i for i in w if i not in done]
             rare = [(parts[j & 7][1][j >> 3], parts[j & 7][0][j >> 3::size]) for j in few(stuck)]
             rare = [x for x in rare if x[0] not in done]
         for i, x in rare:
@@ -469,27 +494,28 @@ def solve(text):
         # the last line once more until the eight places of a byte are full: its answer is just written again
         fill = -len(whose) % 4
         whose += whose[-1:] * fill
-        text = b''.join(lines + lines[-1:] * fill).translate(BOTH)
+        text = b''.join(lines + [lines[-1][-82:]] * fill).translate(BOTH)
         n = 2 * len(whose)
-    return out
 
 
 def main():
-    source =os.environ.get('MAKEFUN_INPUT_DIR', '/input')
+    source = os.environ.get('MAKEFUN_INPUT_DIR', '/input')
     target = os.environ.get('MAKEFUN_OUTPUT_DIR', '/output')
     for name in os.listdir(source):
         if name.endswith('.in'):
             f = os.open(source + '/' + name, os.O_RDONLY)
             length = os.fstat(f).st_size
-            text = os.read(f, length)
-            while len(text) < length:
-                text += os.read(f, length - len(text))
+            lines = (length + 1) // 82                 # the last line feed may be missing
+            length = min(length, 82 * lines)
+            text = bytearray((lines + 7) // 8 * 656)
+            out = memoryview(text)[:length]
+            done = 0
+            while done < length:
+                done += os.readv(f, [out[done:]])
             os.close(f)
-            if text[-1:] != b'\n':
-                text += b'\n'
-            hand = [text]
-            del text
-            out = memoryview(solve(hand.pop()))[:length]
+            if lines:
+                text[82 * lines - 1:] = b'\n' + FULL_GRID * (-lines % 8)
+                solve(text, lines)
             f = os.open(target + '/' + name[:-3] + '.out', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666)
             while out:
                 out = out[os.write(f, out):]
