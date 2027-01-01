@@ -494,7 +494,9 @@ def solve(text, n):
         # the last line once more until the eight places of a byte are full: its answer is just written again
         fill = -len(whose) % 4
         whose += whose[-1:] * fill
-        text = b''.join(lines + [lines[-1][-82:]] * fill).translate(BOTH)
+        text = b''.join(lines + [lines[-1][-82:]] * fill)
+        lines = parts = None
+        text = text.translate(BOTH)
         n = 2 * len(whose)
 
 
