@@ -37,16 +37,15 @@ def turn(a, b, c, d, m, n):
 
 
 def read(text, size, both, order, wide):
-    """8 * size puzzles as 9 lists of 27 numbers: what is ruled out (in a cell with a given the other digits), where
-    each digit does not stand, and one list for the cells where none stands. both: 4 * size lines that hold two
-    guesses each. wide: the boxes in a number, 3 (order is ORDER) or 9 (NINE, only with both)."""
+    """8 * size puzzles as 9 lists of 27 numbers, where each digit does not stand, and one list for the cells where none
+    stands. both: 4 * size lines that hold two guesses each. wide: the boxes in a number, 3 (order is ORDER) or 9
+    (NINE, only with both)."""
     ones = number(b'\1' * (wide * size), 'little')
     full = ones * 255
     m = ones * 0x33
     n = ones * 0x55
     # a character is 0x30 + digit: two of them in one byte, and the threes taken off
     off = ones * 0x30 ^ (ones * 0x30) << 4
-    state = []
     away = []
     free = []
     for p in range(0, 81, wide):
@@ -69,10 +68,8 @@ def read(text, size, both, order, wide):
         e = c | d; f = c ^ full | d
         w = A | b; x = a | B; y = A | B
         # where each digit does not stand, nor a blank
-        not_here = w | e, x | e, y | e, a | b | f, w | f, x | f, y | f, a | D, A | D
-        state.append([v ^ blank for v in not_here])
-        away.append(not_here)
-    return [[*x] for x in zip(*state)], [[*x] for x in zip(*away)], free
+        away.append((w | e, x | e, y | e, a | b | f, w | f, x | f, y | f, a | D, A | D))
+    return [[*x] for x in zip(*away)], free
 
 
 def several(a, b, c, d, e, f, g, h, i, full):
@@ -377,7 +374,10 @@ def each_way(line):
 
 
 def solve(text):
-    """The solved grids, for lines of 81 digits; a few lines more than puzzles may stand at the end."""
+    """The solved grids, for lines of 81 digits; a few lines more than puzzles may stand at the end.
+
+    Every table is dropped before the next large one is made. In a sandbox a page of memory used for the first time
+    costs more than the work done on it, and how many there are is decided by the most memory held at one moment."""
     n = len(text) // 82
     text += FULL_GRID * (-n % 8)
     whose = None                   # where the answer to each line goes; none yet: every line is a puzzle
@@ -386,10 +386,14 @@ def solve(text):
         size = (n + 7) // 8
         wide, order = (3, ORDER) if whose is None or n > FEW else (9, NINE)
         turns = FIRST if whose is None else LATER if wide == 3 else LAST + (n > MANY)
-        state, away, free = read(text, size, whose is not None, order, wide)
-        text = None                # its memory serves for the answers
+        away, free = read(text, size, whose is not None, order, wide)
+        text = None
+        # what is ruled out: in a cell with a given the other digits, in a blank nothing yet
+        state = [[x ^ y for x, y in zip(o, free)] for o in away]
         some = settle(state, away, free, size, turns, wide)
+        away = free = None
         grids, solved, bad, stuck = write(state, size, start, order, wide, whose is None)
+        state = None
         start += 31
         end = 1 << 8 * size
         if whose is None:
@@ -399,15 +403,13 @@ def solve(text):
             whose = [*compress(range(0, 82 * n, 82), flags(go ^ stuck | end))]
             lines = [out[i:i + 82] for i in whose]
             rare = [(82 * j, out[82 * j:82 * j + 82]) for j in few(stuck)]
-            nobody = len(out)
-            out += FULL_GRID       # the lines that only fill up are answers to this one
         else:
             solved = (some | bad) ^ end - 1
             go = (solved | bad) ^ end - 1
             stuck &= go
             # read() put four lines into the low half of every eight bits, and once more, with the other guess, above
             parts = [*zip(grids, [whose[k::4] for k in range(4)] * 2, range(8))]
-            done = {nobody}
+            done = set()
             sure = flags(solved | end)
             for text, w, k in parts:
                 w = [*compress(w, sure[k::8])]
@@ -434,9 +436,10 @@ def solve(text):
                 whose.append(i)
         if not whose:
             break
+        # the last line once more until the eight places of a byte are full: its answer is just written again
         fill = -len(whose) % 4
-        whose += [nobody] * fill
-        text = b''.join([*lines, FULL_GRID * fill]).translate(BOTH)
+        whose += whose[-1:] * fill
+        text = b''.join(lines + lines[-1:] * fill).translate(BOTH)
         n = 2 * len(whose)
     return out
 
