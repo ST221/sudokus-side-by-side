@@ -14,14 +14,14 @@ number = int.from_bytes
 FULL_GRID = b'123456789456789123789123456231564897564897231897231564312645978645978312978312645\n'
 # Box i of group g stands in band i and stack i + g. The cells in the order of the numbers: group, place, box.
 ORDER = [27 * i + p // 3 * 9 + (i + g) % 3 * 3 + p % 3 for g in range(3) for p in range(9) for i in range(3)]
-# The same for few lines: nine numbers a digit, each with all nine boxes. A third of the operations, on longer numbers.
+# The same for fewer lines: nine numbers a digit, each with all nine boxes. A third of the operations, on longer numbers.
 NINE = [27 * (b // 3) + p // 3 * 9 + b % 3 * 3 + p % 3 for p in range(9) for b in range(9)]
-FEW = 700                     # so few lines are worked that way
+FEW = 6000                    # up to so many lines are worked that way
 FIRST = 9                     # turns for all puzzles
 TRIOS = 4                     # with so many of them left full_lines() looks, once: it costs a third of a turn
-LATER = 6                     # turns for guesses
-LAST = 4                      # turns for few lines, and one more for
-MANY = 1500                   # more than so many
+LATER = 5                     # turns for guesses
+LAST = 3                      # turns with nine boxes in a number, and one more for
+MANY = 1500                   # more than so many lines
 
 
 def turn(a, b, c, d, m, n):
@@ -54,10 +54,10 @@ def read(text, size, both, order, wide):
                                 for q in (0, 82, 164, 246)], m, n)
         elif both:
             # a byte is one digit for each guess, as solve() made it
-            a, b, c, d = turn(*[number(text[q + i::328] + text[q + j::328] + text[q + k::328], 'little')
+            a, b, c, d = turn(*[number(b''.join((text[q + i::328], text[q + j::328], text[q + k::328])), 'little')
                                 for q in (0, 82, 164, 246)], m, n)
         else:
-            a, b, c, d, e, f, g, h = [number(text[q + i::656] + text[q + j::656] + text[q + k::656], 'little')
+            a, b, c, d, e, f, g, h = [number(b''.join((text[q + i::656], text[q + j::656], text[q + k::656])), 'little')
                                       for q in range(0, 656, 82)]
             a, b, c, d = turn(a ^ e << 4 ^ off, b ^ f << 4 ^ off, c ^ g << 4 ^ off, d ^ h << 4 ^ off, m, n)
         blank = (a | b | c | d) ^ full
@@ -448,10 +448,9 @@ def main():
         if name.endswith('.in'):
             f = os.open(source + '/' + name, os.O_RDONLY)
             length = os.fstat(f).st_size
-            text = bytearray(length)
-            done = 0
-            while done < length:
-                done += os.readv(f, [memoryview(text)[done:]]) or length
+            text = os.read(f, length)
+            while len(text) < length:
+                text += os.read(f, length - len(text))
             os.close(f)
             if text[-1:] != b'\n':
                 text += b'\n'
