@@ -237,6 +237,29 @@ def settle(state, away, free, size, turns, wide):
     return fold(some, size, wide)
 
 
+def linked(state, none, group, full):
+    """Of the nine numbers of a group the cells with two digits left that share one of them with such a cell of the same
+    line in another box. A guess there settles the other cell too. Lines need no turning: the three boxes of a band stand
+    at the same place of their numbers. none: 0 where a cell has two digits left."""
+    first = 9 * group
+    k, l, m = range(first, first + 9, 3)
+    q, r, t = range((first + 9) % 27, (first + 9) % 27 + 9, 3)
+    u, v, w = range((first + 18) % 27, (first + 18) % 27 + 9, 3)
+    none = none[first:] + none[:first]
+    N, O, P, Q, R, T, U, V, W = none[:9]
+    A, B, C, D, E, F, G, H, I, J, K, L, M, X, Y, Z, n0, n1 = none[9:]
+    a = b = c = d = f = g = h = i = j = 0
+    for e in state:
+        # o: 0 where one of the six cells in the other two boxes has two digits left, this one among them
+        o = (e[q] | A) & (e[q + 1] | B) & (e[q + 2] | C) & (e[u] | J) & (e[u + 1] | K) & (e[u + 2] | L)
+        a |= (e[k] | N | o) ^ full; b |= (e[k + 1] | O | o) ^ full; c |= (e[k + 2] | P | o) ^ full
+        o = (e[r] | D) & (e[r + 1] | E) & (e[r + 2] | F) & (e[v] | M) & (e[v + 1] | X) & (e[v + 2] | Y)
+        d |= (e[l] | Q | o) ^ full; f |= (e[l + 1] | R | o) ^ full; g |= (e[l + 2] | T | o) ^ full
+        o = (e[t] | G) & (e[t + 1] | H) & (e[t + 2] | I) & (e[w] | Z) & (e[w + 1] | n0) & (e[w + 2] | n1)
+        h |= (e[m] | U | o) ^ full; i |= (e[m + 1] | V | o) ^ full; j |= (e[m + 2] | W | o) ^ full
+    return a, b, c, d, f, g, h, i, j
+
+
 def write(state, size, start, order, wide, every):
     """The grids as text: a known digit, 0 for a cell with more than one left, and in one cell with two digits left,
     if there is one, both: 0x30 + the lower one + 16 * the other, added without carry. Also which puzzles are solved,
@@ -259,7 +282,7 @@ def write(state, size, start, order, wide, every):
         bad |= (more | odd) ^ full
         known.append(more ^ full)
         # two left: no odd one, and one of the four majorities, not three
-        pairs.append((odd | (x ^ y ^ full) | m & o | p & q) ^ full)
+        pairs.append(odd | (x ^ y ^ full) | m & o | p & q)             # 0 where two are left
     # A full grid in which a digit has no place in one box is no solution. One box is enough: if it stood in another,
     # the last sweep would have left a cell of that line of boxes without a digit.
     for a, b, c, d, e, f, g, h, i, *_ in state:
@@ -272,7 +295,7 @@ def write(state, size, start, order, wide, every):
     # The three cells of a number one after the other: soon every puzzle has its cell, and later numbers have none.
     where = [0] * (81 // wide)
     if wide > 3:
-        pairs = [x.to_bytes(9 * size, 'little') for x in pairs]
+        pairs = [(x ^ full).to_bytes(9 * size, 'little') for x in pairs]
         for p in range(81):
             # the cells in the same order as with three boxes: guesses close together would solve less
             p, i = divmod(p, 3)
@@ -285,9 +308,16 @@ def write(state, size, start, order, wide, every):
                 if not todo:
                     break
     else:
-        for p in range(27):
-            p = (10 * p + start) % 27
-            x = pairs[p].to_bytes(3 * size, 'little')
+        # first the linked cells of one group, another one each round, then any cell with two digits left
+        group = start % 3
+        good = linked(state, pairs, group, full)
+        for p, x in [((4 * p + start) % 9, good) for p in range(9)] + [((10 * p + start) % 27, 0) for p in range(27)]:
+            if x:
+                x = good[p]
+                p += 9 * group
+            else:
+                x = pairs[p] ^ full
+            x = x.to_bytes(3 * size, 'little')
             for k in 0, 1, 2:
                 a = number(x[k * size:k * size + size], 'little') & todo
                 todo ^= a
