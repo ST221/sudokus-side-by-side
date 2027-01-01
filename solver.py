@@ -274,13 +274,14 @@ def linked(state, none, group, full):
     return a, b, c, d, f, g, h, i, j
 
 
-def write(state, size, start, order, wide, text):
+def write(state, size, start, order, wide, text, rooms):
     """The grids as text: a known digit, 0 for a cell with more than one left, and in one cell with two digits left,
-    if there is one, both: 0x30 + the lower one + 16 * the other, added without carry. Also which puzzles are solved,
-    which cannot be, and which got no such cell. The search for the cell begins somewhere else with another start.
-    text: lines of 81 digits to write the grids into, a line for each puzzle. If None, eight lists of 82 pieces, one for
-    each bit of a byte, that hold the lines upright when joined: line t is every size-th character from t on. Most lines
-    are never asked for, and need not be put together."""
+    if there is one, both: 0x30 + the lower one + 16 * the other, added without carry. Returned: which puzzles are
+    solved, which cannot be, and which got no such cell. The search for the cell begins somewhere else with another
+    start.
+    text: lines of 81 digits to write the grids into, a line for each puzzle. If None, they go into rooms: eight views of
+    82 * size bytes or more, one for each bit of a byte, that hold the lines upright: line t is every size-th character
+    from t on. Most lines are never asked for, and need not be put together."""
     full = (1 << 8 * wide * size) - 1
     known = []
     pairs = []
@@ -347,7 +348,8 @@ def write(state, size, start, order, wide, text):
     T = wide * size
     every = text is not None
     if not every:
-        text = [[b'\n' * size] * 82 for _ in range(8)]
+        for t in rooms:
+            t[81 * size:82 * size] = b'\n' * size
     p = 0
     for (a, b, c, d, e, f, g, h, i), k, w in zip(zip(*state), known, where):
         # the bits of all digits left, added without carry: where one is left, that digit
@@ -384,13 +386,14 @@ def write(state, size, start, order, wide, text):
                     text[q + i + 328::656] = y[v:v + size]
                     v += size
             else:
-                t = text[q // 82]
-                u = text[q // 82 + 4]
+                t = rooms[q // 82]
+                u = rooms[q // 82 + 4]
                 for i in places:
-                    t[i] = x[v:v + size]
-                    u[i] = y[v:v + size]
+                    i *= size
+                    t[i:i + size] = x[v:v + size]
+                    u[i:i + size] = y[v:v + size]
                     v += size
-    return text, solved, bad, todo
+    return solved, bad, todo
 
 
 # For the characters that write() makes: the lower digit + 16 * the other one of a cell with two (else the same one).
@@ -429,6 +432,8 @@ def solve(text, n):
     out = text
     whose = None                   # where the answer to each line goes; none yet: every line is a puzzle
     start = 7
+    grids = [b'']                  # what the rounds after the first write into, the same memory each time
+    rooms = None
     while n:
         size = (n + 7) // 8
         wide, order = (3, ORDER) if whose is None or n > FEW else (9, NINE)
@@ -442,7 +447,12 @@ def solve(text, n):
         away = free = None
         some = settle(state, placed, taken, size, turns, wide)
         placed = taken = None
-        grids, solved, bad, stuck = write(state, size, start, order, wide, out if whose is None else None)
+        last = 82 * size
+        if whose is not None and len(grids[0]) < last:
+            grids = rooms = None
+            grids = [bytearray(last) for _ in range(8)]
+            rooms = [*map(memoryview, grids)]
+        solved, bad, stuck = write(state, size, start, order, wide, out if whose is None else None, rooms)
         state = None
         start += 31
         end = 1 << 8 * size
@@ -457,9 +467,6 @@ def solve(text, n):
             solved = (some | bad) ^ end - 1
             go = (solved | bad) ^ end - 1
             stuck &= go
-            # joined only now that the tables are gone, and the pieces of each text are dropped before the next one
-            for k in range(8):
-                grids[k] = bytearray().join(grids[k])
             # read() put four lines into the low half of every eight bits, and once more, with the other guess, above
             parts = [*zip(grids, [whose[k::4] for k in range(4)] * 2, range(8))]
             done = set()
@@ -468,19 +475,18 @@ def solve(text, n):
                 w = [*compress(w, sure[k::8])]
                 done.update(w)
                 for t, i in zip(compress(range(size), sure[k::8]), w):
-                    out[i:i + 82] = text[t::size]
+                    out[i:i + 82] = text[t:last:size]
             # the other guess of a solved puzzle need not go on
             sure = flags(go ^ stuck | end)
             lines = []
             whose = []
             for text, w, k in parts:
                 w = [*compress(w, sure[k::8])]
-                text = bytes(text)
-                text = b''.join([text[t::size] for t, i in zip(compress(range(size), sure[k::8]), w) if i not in done])
+                text = b''.join([text[t:last:size] for t, i in zip(compress(range(size), sure[k::8]), w) if i not in done])
                 if text:
                     lines.append(text)
                     whose += [i for i in w if i not in done]
-            rare = [(parts[j & 7][1][j >> 3], parts[j & 7][0][j >> 3::size]) for j in few(stuck)]
+            rare = [(parts[j & 7][1][j >> 3], bytes(parts[j & 7][0][j >> 3:last:size])) for j in few(stuck)]
             rare = [x for x in rare if x[0] not in done]
         for i, x in rare:
             # no cell with two digits left: one cell gets each digit that fits
