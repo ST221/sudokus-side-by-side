@@ -12,7 +12,8 @@ Solves a file of 9x9 sudokus, one a line, 0 for a blank. Python 3.13, standard l
 - Digit after digit: out where another digit stands, out of the lines that the other two boxes of the band and of the stack need, placed where a box has one place left. Each digit uses at once what the one before has placed.
 - An AND of long numbers takes three times as long as an OR or XOR in CPython, so digits are counted with full adders that hardly need any. What is placed is kept as "does not stand here", which saves most inversions.
 - About three puzzles in ten need a guess. They are written out as text, a cell with two digits left as one character that holds both. Such a line is read back as both guesses at once, and these are solved side by side again.
-- In rounds with few puzzles left the number of operations counts, not their length: there all nine boxes stand in one number, nine numbers a digit.
+- After the first round the grids stay upright, one text for each bit of a byte, and a line is put together only when it is solved or goes on. About a third are refuted guesses that nobody needs to see.
+- In the later rounds the number of operations counts more than their length: there all nine boxes stand in one number, nine numbers a digit.
 - Once in the first round: three digits that must stand in one line of a box keep all others out of it.
 - A guess counts as solved only if its grid was full before the last look at all lines, columns and boxes, and nothing broke in it.
 - When the answers are written and the file is closed, `os._exit(0)` ends the program at once.
