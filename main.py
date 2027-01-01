@@ -297,61 +297,40 @@ def write(state, size, start, order, wide):
     m = ones * 0x33
     n5 = ones * 0x55
     top = ones * 48
-    S = 2 * size
     T = wide * size
     text = bytearray(b'\n') * (656 * size)
     p = 0
     for (a, b, c, d, e, f, g, h, i), k, w in zip(zip(*state), known, where):
+        # the bits of all digits left, added without carry: where one is left, that digit
         y = f ^ g
-        if not w and wide == 3:
-            # no guess here. Of a known cell one digit is left: its bits are the odd bits of the digits that have them.
-            low = turn((a ^ c ^ e ^ g ^ i ^ full) & k, (b ^ c ^ y) & k, (d ^ e ^ y) & k, (h ^ i) & k, m, n5)
-            i, j, k = order[p:p + 3]
-            p += 3
-            for q, x in zip((0, 82, 164, 246), low):
-                y = x & fifteen
-                x = ((x ^ y) >> 4 ^ top).to_bytes(T, 'little')
-                y = (y ^ top).to_bytes(T, 'little')
-                text[q + i::656] = y[:size]
-                text[q + j::656] = y[size:S]
-                text[q + k::656] = y[S:]
-                text[q + i + 328::656] = x[:size]
-                text[q + j + 328::656] = x[size:S]
-                text[q + k + 328::656] = x[S:]
-            continue
-        k |= w
-        # the bits of the lowest digit left, and of all that are left added without carry
-        n = a                                          # not found yet
-        b1 = (n | b) ^ b; n ^= b1
-        x = (n | c) ^ c; n ^= x; b0 = (a ^ full) | x; b1 |= x
-        b2 = x = (n | d) ^ d; n ^= x
-        x = (n | e) ^ e; n ^= x; b0 |= x; b2 |= x
-        x = (n | f) ^ f; n ^= x; b1 |= x; b2 |= x
-        x = (n | g) ^ g; n ^= x; b0 |= x; b1 |= x; b2 |= x
-        b3 = x = (n | h) ^ h; n ^= x
-        x = (n | i) ^ i; b0 |= x; b3 |= x
-        low = turn(b0 & k, b1 & k, b2 & k, b3 & k, m, n5)
-        two = turn((a ^ c ^ e ^ g ^ i ^ full ^ b0) & w, (b ^ c ^ y ^ b1) & w, (d ^ e ^ y ^ b2) & w, (h ^ i ^ b3) & w,
-                   m, n5)
-        i, j, k, *_ = places = order[p:p + wide]
+        q = a ^ c ^ e ^ g ^ i ^ full; r = b ^ c ^ y; s = d ^ e ^ y; t = h ^ i
+        two = 0, 0, 0, 0
+        if w:
+            k |= w
+            # the bits of the lowest digit left; what they lack of the sum is the other one
+            n = a                                      # not found yet
+            b1 = (n | b) ^ b; n ^= b1
+            x = (n | c) ^ c; n ^= x; b0 = (a ^ full) | x; b1 |= x
+            b2 = x = (n | d) ^ d; n ^= x
+            x = (n | e) ^ e; n ^= x; b0 |= x; b2 |= x
+            x = (n | f) ^ f; n ^= x; b1 |= x; b2 |= x
+            x = (n | g) ^ g; n ^= x; b0 |= x; b1 |= x; b2 |= x
+            b3 = x = (n | h) ^ h; n ^= x
+            x = (n | i) ^ i; b0 |= x; b3 |= x
+            two = turn((q ^ b0) & w, (r ^ b1) & w, (s ^ b2) & w, (t ^ b3) & w, m, n5)
+            q = b0; r = b1; s = b2; t = b3
+        places = order[p:p + wide]
         p += wide
-        for q, x, y in zip((0, 82, 164, 246), low, two):
+        for q, x, y in zip((0, 82, 164, 246), turn(q & k, r & k, s & k, t & k, m, n5), two):
             # each holds two puzzles in a byte: now one number a puzzle, with both digits in a byte
             t = (x >> 4 ^ y) & fifteen
-            x = (x ^ t << 4 ^ top).to_bytes(T, 'little')
-            y = (y ^ t ^ top).to_bytes(T, 'little')
-            if wide > 3:
-                for v, i in enumerate(places):
-                    v *= size
-                    text[q + i::656] = x[v:v + size]
-                    text[q + i + 328::656] = y[v:v + size]
-                continue
-            text[q + i::656] = x[:size]
-            text[q + j::656] = x[size:S]
-            text[q + k::656] = x[S:]
-            text[q + i + 328::656] = y[:size]
-            text[q + j + 328::656] = y[size:S]
-            text[q + k + 328::656] = y[S:]
+            x = bytearray((x ^ t << 4 ^ top).to_bytes(T, 'little'))
+            y = bytearray((y ^ t ^ top).to_bytes(T, 'little'))
+            v = 0
+            for i in places:
+                text[q + i::656] = x[v:v + size]
+                text[q + i + 328::656] = y[v:v + size]
+                v += size
     return text, solved, bad, todo
 
 
