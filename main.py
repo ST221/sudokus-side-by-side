@@ -20,7 +20,8 @@ FEW = 700                     # so few lines are worked that way
 FIRST = 9                     # turns for all puzzles
 TRIOS = 4                     # with so many of them left full_lines() looks, once: it costs a third of a turn
 LATER = 6                     # turns for guesses
-LAST = 4                      # turns from the fifth round on, and for few lines
+LAST = 4                      # turns for few lines, and one more for
+MANY = 1500                   # more than so many
 
 
 def turn(a, b, c, d, m, n):
@@ -237,10 +238,12 @@ def settle(state, away, free, size, turns, wide):
     return fold(some, size, wide)
 
 
-def write(state, size, start, order, wide):
+def write(state, size, start, order, wide, every):
     """The grids as text: a known digit, 0 for a cell with more than one left, and in one cell with two digits left,
     if there is one, both: 0x30 + the lower one + 16 * the other, added without carry. Also which puzzles are solved,
-    which cannot be, and which got no such cell. The search for the cell begins somewhere else with another start."""
+    which cannot be, and which got no such cell. The search for the cell begins somewhere else with another start.
+    every: one text with a line for each puzzle. If not, eight texts, one for each bit of a byte, that hold the lines
+    upright: line t is every size-th character from t on. Most lines are never asked for, and need not be put together."""
     full = (1 << 8 * wide * size) - 1
     known = []
     pairs = []
@@ -298,7 +301,7 @@ def write(state, size, start, order, wide):
     n5 = ones * 0x55
     top = ones * 48
     T = wide * size
-    text = bytearray(b'\n') * (656 * size)
+    text = bytearray(b'\n') * (656 * size) if every else [[b'\n' * size] * 82 for _ in range(8)]
     p = 0
     for (a, b, c, d, e, f, g, h, i), k, w in zip(zip(*state), known, where):
         # the bits of all digits left, added without carry: where one is left, that digit
@@ -324,14 +327,24 @@ def write(state, size, start, order, wide):
         for q, x, y in zip((0, 82, 164, 246), turn(q & k, r & k, s & k, t & k, m, n5), two):
             # each holds two puzzles in a byte: now one number a puzzle, with both digits in a byte
             t = (x >> 4 ^ y) & fifteen
-            x = bytearray((x ^ t << 4 ^ top).to_bytes(T, 'little'))
-            y = bytearray((y ^ t ^ top).to_bytes(T, 'little'))
+            x = (x ^ t << 4 ^ top).to_bytes(T, 'little')
+            y = (y ^ t ^ top).to_bytes(T, 'little')
             v = 0
-            for i in places:
-                text[q + i::656] = x[v:v + size]
-                text[q + i + 328::656] = y[v:v + size]
-                v += size
-    return text, solved, bad, todo
+            if every:
+                x = bytearray(x)                       # a strided slice takes it without a copy
+                y = bytearray(y)
+                for i in places:
+                    text[q + i::656] = x[v:v + size]
+                    text[q + i + 328::656] = y[v:v + size]
+                    v += size
+            else:
+                t = text[q // 82]
+                u = text[q // 82 + 4]
+                for i in places:
+                    t[i] = x[v:v + size]
+                    u[i] = y[v:v + size]
+                    v += size
+    return text if every else [bytearray().join(x) for x in text], solved, bad, todo
 
 
 # For the characters that write() makes: the lower digit + 16 * the other one of a cell with two (else the same one).
@@ -339,9 +352,17 @@ BOTH = bytes([(v >> 4 ^ 3 or v % 16) << 4 | v % 16 for v in range(256)])
 BITS = bytes.maketrans(b'01', b'\0\1')
 
 
-def places(bits, n):
-    """The numbers below n whose bit is set. The number has one more bit set, above all others."""
-    return compress(range(n), bin(bits)[:2:-1].encode().translate(BITS))
+def flags(bits):
+    """A byte for each line, 1 where its bit is set. The number has one more bit set, above all others."""
+    return bin(bits)[:2:-1].encode().translate(BITS)
+
+
+def few(bits):
+    """The places of the bits that are set, for a number with hardly any."""
+    while bits:
+        x = bits & -bits
+        bits ^= x
+        yield x.bit_length() - 1
 
 
 def each_way(line):
@@ -357,56 +378,64 @@ def solve(text):
     """The solved grids, for lines of 81 digits; a few lines more than puzzles may stand at the end."""
     n = len(text) // 82
     text += FULL_GRID * (-n % 8)
-    owner = None                   # which puzzle each line belongs to; none yet: every line is a puzzle
+    whose = None                   # where the answer to each line goes; none yet: every line is a puzzle
     start = 7
     while n:
         size = (n + 7) // 8
-        wide, order = (3, ORDER) if owner is None or n > FEW else (9, NINE)
-        turns = FIRST if owner is None else LATER if start <= 100 and wide == 3 else LAST
-        state, away, free = read(text, size, owner is not None, order, wide)
+        wide, order = (3, ORDER) if whose is None or n > FEW else (9, NINE)
+        turns = FIRST if whose is None else LATER if wide == 3 else LAST + (n > MANY)
+        state, away, free = read(text, size, whose is not None, order, wide)
         text = None                # its memory serves for the answers
         some = settle(state, away, free, size, turns, wide)
-        grids, solved, bad, stuck = write(state, size, start, order, wide)
+        grids, solved, bad, stuck = write(state, size, start, order, wide, whose is None)
         start += 31
         end = 1 << 8 * size
-        if owner is None:
+        if whose is None:
             out = grids
-            more = [*places(solved ^ end ^ end - 1, n)]
-            owner = more[:]
+            go = solved ^ end - 1
+            stuck &= go
+            whose = [*compress(range(0, 82 * n, 82), flags(go ^ stuck | end))]
+            lines = [out[i:i + 82] for i in whose]
+            rare = [(82 * j, out[82 * j:82 * j + 82]) for j in few(stuck)]
+            nobody = len(out)
+            out += FULL_GRID       # the lines that only fill up are answers to this one
         else:
             solved = (some | bad) ^ end - 1
-            done = {-1}            # the lines that only fill up belong to nobody
-            for j in places(solved | end, n):
-                i = owner[j]
-                if i not in done:
-                    done.add(i)
-                    out[82 * i:82 * i + 82] = grids[82 * j:82 * j + 82]
-            more = [j for j in places((solved | bad) ^ end ^ end - 1, n) if owner[j] not in done]
-            owner = [owner[j] for j in more]
-        lines = [grids[82 * j:82 * j + 82] for j in more]
-        extra = []
-        whose = []
-        if stuck:
-            # no cell with two digits left (rare): one cell gets each digit that fits
-            for k in range(len(more) - 1, -1, -1):
-                if stuck >> more[k] & 1:
-                    ways = each_way(lines.pop(k))
-                    i = owner.pop(k)
-                    # two ways to a line, an odd one with itself
-                    for x, y in zip(ways[::2], ways[1::2] + ways[-1:]):
-                        extra.append(bytes([v if v == w else v ^ (w & 15) << 4 for v, w in zip(x, y)]))
-                        whose.append(i)
-        whose = owner + whose
+            go = (solved | bad) ^ end - 1
+            stuck &= go
+            # read() put four lines into the low half of every eight bits, and once more, with the other guess, above
+            parts = [*zip(grids, [whose[k::4] for k in range(4)] * 2, range(8))]
+            done = {nobody}
+            sure = flags(solved | end)
+            for text, w, k in parts:
+                w = [*compress(w, sure[k::8])]
+                done.update(w)
+                for t, i in zip(compress(range(size), sure[k::8]), w):
+                    out[i:i + 82] = text[t::size]
+            # the other guess of a solved puzzle need not go on
+            sure = flags(go ^ stuck | end)
+            lines = []
+            whose = []
+            for text, w, k in parts:
+                w = [*compress(w, sure[k::8])]
+                text = bytes(text)
+                lines += [text[t::size] for t, i in zip(compress(range(size), sure[k::8]), w) if i not in done]
+                whose += [i for i in w if i not in done]
+            rare = [(parts[j & 7][1][j >> 3], parts[j & 7][0][j >> 3::size]) for j in few(stuck)]
+            rare = [x for x in rare if x[0] not in done]
+        for i, x in rare:
+            # no cell with two digits left: one cell gets each digit that fits
+            ways = each_way(x)
+            # two ways to a line, an odd one with itself
+            for x, y in zip(ways[::2], ways[1::2] + ways[-1:]):
+                lines.append(bytes([v if v == w else v ^ (w & 15) << 4 for v, w in zip(x, y)]))
+                whose.append(i)
         if not whose:
             break
         fill = -len(whose) % 4
-        whose += [-1] * fill
-        text = b''.join([*lines, *extra, FULL_GRID * fill]).translate(BOTH)
+        whose += [nobody] * fill
+        text = b''.join([*lines, FULL_GRID * fill]).translate(BOTH)
         n = 2 * len(whose)
-        # read() puts four lines into the low half of every eight bits, and once more, with the other guess, above
-        owner = [0] * n
-        for k in range(4):
-            owner[k::8] = owner[k + 4::8] = whose[k::4]
     return out
 
 
